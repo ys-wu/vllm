@@ -383,6 +383,7 @@ class ModelArchConfigConvertorBase:
         # fallback to list of known models
         MM_PREFIX_LM_MODELS = (
             "bagel",
+            "colpali",
             "gemma3",
             "molmo2",
             "molmo3",
@@ -402,10 +403,9 @@ class ModelArchConfigConvertorBase:
         that whole prefix one bidirectional block. Other PrefixLM models only
         attend bidirectionally within each image span.
         """
-        return (
-            self.is_mm_prefix_lm(supports_multimodal)
-            and self.hf_config.model_type == "paligemma"
-        )
+        return self.is_mm_prefix_lm(
+            supports_multimodal
+        ) and self.hf_config.model_type in ("colpali", "paligemma")
 
     def rswa_window(self) -> int | None:
         value = getattr(self.hf_config, "rswa_window", None)

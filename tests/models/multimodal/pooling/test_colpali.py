@@ -13,15 +13,16 @@ import pybase64 as base64
 import pytest
 import torch
 from PIL import Image
+from transformers import AutoProcessor, ColPaliForRetrieval
 
 from vllm.entrypoints.pooling.scoring.types import ScoreMultiModalParam
-from vllm.platforms import current_platform
 from vllm.renderers.chat_utils import (
     ChatCompletionContentPartImageParam,
     ChatCompletionContentPartTextParam,
 )
 
-from ....conftest import VllmRunner
+from ....conftest import HfRunner, VllmRunner
+from ...utils import check_embeddings_close
 
 MODELS = [
     "vidore/colpali-v1.3-hf",
@@ -216,18 +217,23 @@ def test_colpali_default_runner(
         _run_token_embed_test(vllm_model, model)
         _run_late_interaction_test(vllm_model)
         _run_relevance_test(vllm_model)
+        _run_multimodal_text_query_image_docs_test(vllm_model)
         _run_multimodal_mixed_docs_test(vllm_model)
         _run_multimodal_image_query_text_docs_test(vllm_model)
 
 
 @pytest.mark.parametrize("model", MODELS)
-@pytest.mark.parametrize("dtype", [DTYPE])
-def test_colpali_v2_multimodal_text_query_image_docs(
-    vllm_runner,
+@pytest.mark.parametrize("dtype", ["float32"])
+def test_colpali_matches_hf(
+    hf_runner: type[HfRunner],
+    vllm_runner: type[VllmRunner],
     model: str,
     dtype: str,
 ) -> None:
-    attention_backend = "FLASH_ATTN" if current_platform.is_cuda() else None
+    """Every prompt token attends to the whole prompt, as in Transformers."""
+    inputs = AutoProcessor.from_pretrained(model)(
+        text=[TEXT_QUERIES[0]], return_tensors="pt"
+    )
     with vllm_runner(
         model,
         runner="pooling",
@@ -235,7 +241,18 @@ def test_colpali_v2_multimodal_text_query_image_docs(
         max_model_len=4096,
         enforce_eager=True,
         gpu_memory_utilization=GPU_MEMORY_UTILIZATION,
-        attention_backend=attention_backend,
-        kernel_config={"enable_flashinfer_autotune": False},
     ) as vllm_model:
-        _run_multimodal_text_query_image_docs_test(vllm_model)
+        [vllm_output] = vllm_model.token_embed(inputs["input_ids"].tolist())
+
+    with (
+        hf_runner(model, dtype=dtype, auto_cls=ColPaliForRetrieval) as hf_model,
+        torch.no_grad(),
+    ):
+        [hf_output] = hf_model.model(**hf_model.wrap_device(inputs)).embeddings
+
+    check_embeddings_close(
+        embeddings_0_lst=hf_output.tolist(),
+        embeddings_1_lst=vllm_output.tolist(),
+        name_0="hf",
+        name_1="vllm",
+    )

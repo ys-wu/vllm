@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 from transformers import (
+    ColPaliConfig,
     DiffusionGemmaConfig,
     Gemma3Config,
     PaliGemmaConfig,
@@ -464,9 +465,10 @@ def _gemma4_text_config(**overrides) -> Gemma4TextConfig:
     [
         (PaliGemmaConfig(), True, True),
         (PaliGemmaConfig(), False, False),
+        (ColPaliConfig(), True, True),
         (Gemma3Config(), True, False),
     ],
-    ids=["paligemma", "paligemma-text-only", "gemma3"],
+    ids=["paligemma", "paligemma-text-only", "colpali", "gemma3"],
 )
 def test_mm_prefix_whole_prompt(hf_config, supports_multimodal, expected):
     """PaliGemma's PrefixLM block is the whole prompt; Gemma3's is each image."""
