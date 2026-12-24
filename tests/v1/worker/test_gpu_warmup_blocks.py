@@ -732,6 +732,31 @@ def test_sizing_warmup_fills_token_budget_beyond_max_model_len(
     assert step.total_num_scheduled_tokens == sum(step.num_scheduled_tokens.values())
 
 
+def test_sizing_warmup_fills_token_budget_however_small_the_cache(monkeypatch):
+    """The sizing steps write their KV to the null block, so a cache too small
+    for their blocks must not skip or shrink them: the peak would go unmeasured
+    and the KV cache would take the memory serving needs."""
+    runner = _make_runner([_attention_group()], num_lookahead_tokens=0)
+    runner.model_config = SimpleNamespace(
+        get_vocab_size=lambda: 64, max_logprobs=0, use_mla=False
+    )
+    runner.block_tables.redirect_writes_to_null_block = True
+    cache = _StubExtensibleCache(2)
+    runner.extensible_kv_cache = cache
+    monkeypatch.setattr(
+        warmup, "_measure_sizing_step", lambda runner: contextlib.nullcontext()
+    )
+    outputs: list[SchedulerOutput] = []
+
+    warmup.run_kv_cache_sizing_warmup(
+        runner, outputs.append, lambda grammar_output: None
+    )
+
+    budget = runner.scheduler_config.max_num_batched_tokens
+    assert max((o.total_num_scheduled_tokens for o in outputs), default=0) == budget
+    assert cache.commits == []
+
+
 @pytest.mark.parametrize(
     "max_num_reqs, max_model_len, num_draft_slots, expected_step",
     [
